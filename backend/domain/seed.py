@@ -22,12 +22,12 @@ def seed(conn):
     with conn.cursor() as cursor:
         cursor.executemany(
             """
-            INSERT INTO clean_load_references(reference,rail_family,fixture_n,deflection_mm,sanitation_batch)
-            VALUES(%s,%s,30,%s,%s) ON CONFLICT(reference) DO NOTHING
+            INSERT INTO clean_load_references(reference,rail_family,fixture_n,deflection_mm,sanitation_batch,divider_ref)
+            VALUES(%s,%s,30,%s,%s,%s) ON CONFLICT(reference) DO NOTHING
             """,
             [
                 (f"{rail.upper()}-REF-{ix:02}", rail, round(1.15 + shift + rng.lognormvariate(-.17, .24), 3),
-                 f"WIPE-B{ix % 3}")
+                 f"WIPE-B{ix % 3}", f"REF-DIV-{rail.upper()}-{ix:02}")
                 for rail, shift in (("hook", 0), ("slide", .3)) for ix in range(36)
             ],
         )

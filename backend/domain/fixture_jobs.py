@@ -26,7 +26,9 @@ def submit(conn, code):
 def evaluate(conn, code, expected):
     candidate, _, measured = evidence(conn, code)
     if measured["id"] != expected:
-        raise DomainError(409, "A newer fixture reading replaced the queued evidence")
+        raise DomainError(409, "A newer current reading replaced the queued evidence")
     panel = divider(conn, candidate["divider"])
+    # The cohort keeps one point per board, so a board remeasured in several
+    # rounds cannot count as several independent samples.
     assessment = compare(rows(conn, panel["rail_family"]), float(measured["deflection_mm"]))
     return {"candidate": code, "measurement": expected, "rail_family": panel["rail_family"], **assessment}

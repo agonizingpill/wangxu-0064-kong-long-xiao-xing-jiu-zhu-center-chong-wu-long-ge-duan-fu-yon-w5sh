@@ -29,6 +29,16 @@ docker compose exec -T backend python -m scripts.seed_demo
 
 用 `GET /cage-divider-stock` 查看样例库存，`GET /clean-load-references/hook` 看挂钩栏型参考。 `POST /divider-candidates` 后依序在 `/divider-candidates/{code}/wipe-slips`、`/bench-loads`、`/distribution-screen`、`/reuse-release` 写证据、分析与提交审批；轮询 `GET /jobs/{id}` 并查看 `GET /divider-candidates/{code}`。
 
+## 再次擦洗后的候选与复用/暂扣签
+
+回收的空笼隔断再次擦洗后，会带着上一张签牌回到候选入口。`POST /divider-candidates` 允许同一实物板或同一空笼槽位开出新一轮（`attempt_no` 递增，`previous_tag` 记录上一张签），但同一槽位或同一块板同时只能有一轮未签；同一 `code` 重复提交按原档返回，不另开一轮。
+
+- `POST /divider-candidates/{code}/reuse-tag` 依现有擦拭签、台架读数和同栏型参考给出结果：`reuse` 或 `hold`。无有效擦拭签、读数早于最近擦拭签、参考样本不足或读数越界，都写成 `hold` 并附理由，不再返回错误让板无去处。
+- 同栏型参考按实物板去重：同一块板多轮读数只取最新一轮算一个样本，重复试装不会被当成多件独立样本。参考行可带 `divider_ref`、`observed_at`；旧行没有板号时各自算一个样本。
+- 签牌冻结当时的擦拭签、读数、统计报告与参考样本清单（`assessment`）。之后补入的参考与晚到的旧读数只影响还没签的候选；旧签牌及当时依据在 `GET /divider-candidates/{code}/reuse-tag` 中照旧可查。
+- `POST` 幂等：同一次候选重试只回读原签（200），不新增签牌。擦拭签与台架读数都可用 `occurred_at` 补登实际发生时刻；当前证据按发生时刻排序，补登更早的记录不会顶掉当前一轮。
+- `POST /divider-candidates/{code}/reuse-release` 只接受 `reuse` 签，并按签牌时冻结的擦拭签与读数核对，签字后按板照办。
+
 | 部件 | 作用 |
 |---|---|
 | Python 3.12 / FastAPI | 物资、持有、点物和审批 |
@@ -41,7 +51,7 @@ docker compose exec -T backend python -m scripts.seed_demo
 
 ## 模型
 
-用同栏型、同模拟固定负载的历史空笼试验估计 Box-Cox 幂变换，再对转换值拟合均值与样本标准差。至少 18 个有效点、两个保洁批次且数据非平坦。现场位移转换后给标准差位置与模型尾概率，同时检查演示绝对限。更换擦拭签条、重新测量或新增参考会使先前统计报告失效。入复用区还独立核对安装宽度、空置、夹件两侧对等和操作人。
+用同栏型、同模拟固定负载的历史空笼试验估计 Box-Cox 幂变换，再对转换值拟合均值与样本标准差。至少 18 个有效点、两个保洁批次且数据非平坦；同一块实物板的多轮读数只算一个有效点。现场位移转换后给标准差位置与模型尾概率，同时检查演示绝对限。参考与读数按发生时刻计入，但已签的候选冻结在签牌时，后续补入的参考或晚到的旧读数只影响还没签的候选。入复用区还独立核对安装宽度、空置、夹件两侧对等和操作人。
 
 `backend/domain/` 存库存、清洁、载荷模型与入库规则，`backend/migrations/` 存实体。 `RailFamily` 见 `domain/contracts.py` 和迁移 010。MIT License，见 [LICENSE](LICENSE)。
 
@@ -62,7 +72,8 @@ docker compose exec -T backend python -m scripts.seed_demo
 │   │   ├── sanitation_slips.py   登记空笼擦拭和清洁凭证
 │   │   ├── bench_loads.py        保存台架受载及隔件偏移观测
 │   │   ├── load_distribution.py  按笼型参考数据评估负载位移
-│   │   ├── bin_releases.py       核验复用证据和生成入区凭证
+│   │   ├── reuse_decisions.py    按现有证据签发复用或暂扣签牌并冻结依据
+│   │   ├── bin_releases.py       核验复用签和生成入区凭证
 │   │   ├── tasks.py              为 worker 注册本项目的异步任务
 │   │   └── seed.py               准备业务演示数据
 │   ├── migrations/               按编号执行的 PostgreSQL 迁移，覆盖空笼与隔件库存、复用检测和物料放行

@@ -1,4 +1,5 @@
 """Inputs for vacant cage positions, dry load tests and clean stock tags."""
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
@@ -44,12 +45,14 @@ class WipeInput(Input):
     empty_seen: bool
     wipe_completed: bool
     rinse_completed: bool
+    occurred_at: datetime | None = None
 
 
 class LoadInput(Input):
     gauge_ref: Key
     fixture_n: Literal[30]
     deflection_mm: Deflection
+    occurred_at: datetime | None = None
 
 
 class ReferenceInput(Input):
@@ -57,6 +60,8 @@ class ReferenceInput(Input):
     rail_family: RailFamily
     deflection_mm: Deflection
     sanitation_batch: Key
+    divider_ref: Key | None = None
+    observed_at: datetime | None = None
 
 
 class ReleaseInput(Input):

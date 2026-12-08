@@ -1,13 +1,30 @@
 """Sign a reusable empty kit after latest fit, sanitation, load and clip evidence."""
 from core.errors import DomainError
 from domain.cage_stock import compatible, divider, position
-from domain.clean_reference import fingerprint, rows
-from domain.fixture_jobs import evidence
 from domain.hardware_parts import verify_clips
+from domain.reuse_candidates import get
+from domain.reuse_decisions import REUSE, frozen
+
+
+def _row(conn, table, row_id):
+    return conn.execute(f"SELECT * FROM {table} WHERE id=%s", (row_id,)).fetchone()
 
 
 def release(conn, code, request, actor):
-    record, wipe, load = evidence(conn, code)
+    existing = read(conn, code)
+    if existing:
+        # One physical release per candidate; a retry reads the signed tag back.
+        return existing
+    record = get(conn, code)
+    # The reuse tag froze its wipe and reading when it was issued. Later appended
+    # references or a late-arriving older reading cannot reopen a tagged board.
+    decision = frozen(conn, code)
+    if decision is None or decision["decision"] != REUSE:
+        raise DomainError(409, "A reuse tag clearing the same-rail reference is required first")
+    wipe = _row(conn, "empty_wipe_slips", decision["wipe"])
+    load = _row(conn, "load_measurements", decision["load_id"])
+    if not wipe or not load or load["wipe"] != wipe["id"]:
+        raise DomainError(409, "The reuse tag's wiping and load evidence is incomplete")
     cage = position(conn, record["position"], lock=True)
     panel = divider(conn, record["divider"], lock=True)
     compatible(cage, panel)
@@ -18,10 +35,8 @@ def release(conn, code, request, actor):
     if not job or job["kind"] != "screen_empty_cage_fixture" or job["status"] != "succeeded":
         raise DomainError(409, "A completed cleaned-fixture assessment is required")
     result = job["result"]
-    if result["candidate"] != code or result["measurement"] != load["id"] or result["finding"] != "within_reference":
-        raise DomainError(409, "Current divider load did not clear the same-rail reference")
-    if result["reference_sha256"] != fingerprint(rows(conn, panel["rail_family"])):
-        raise DomainError(409, "Clean load reference cohort changed after qualification")
+    if result["candidate"] != code or result["measurement"] != load["id"]:
+        raise DomainError(409, "The submitted assessment does not match this tag's reading")
     return conn.execute(
         """
         INSERT INTO divider_reuse_tags(candidate,position,divider,load_id,project_job,front_clips,back_clips,bin_tag,signed_by)

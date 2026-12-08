@@ -7,15 +7,21 @@ def confirm(conn, code, body, actor):
     editable(conn, code)
     return conn.execute(
         """
-        INSERT INTO empty_wipe_slips(candidate,station_ref,empty_seen,wipe_completed,rinse_completed,verified_by)
-        VALUES (%s,%s,%s,%s,%s,%s) RETURNING *
-        """, (code, body.station_ref, body.empty_seen, body.wipe_completed, body.rinse_completed, actor),
+        INSERT INTO empty_wipe_slips(candidate,station_ref,empty_seen,wipe_completed,
+                                     rinse_completed,verified_by,occurred_at)
+        VALUES (%s,%s,%s,%s,%s,%s,COALESCE(%s, now())) RETURNING *
+        """, (code, body.station_ref, body.empty_seen, body.wipe_completed,
+              body.rinse_completed, actor, body.occurred_at),
     ).fetchone()
 
 
 def latest(conn, code):
+    """The current slip is the latest by when it happened, not when it was filed."""
     return conn.execute(
-        "SELECT * FROM empty_wipe_slips WHERE candidate=%s ORDER BY id DESC LIMIT 1", (code,),
+        """
+        SELECT * FROM empty_wipe_slips WHERE candidate=%s
+        ORDER BY occurred_at DESC, id DESC LIMIT 1
+        """, (code,),
     ).fetchone()
 
 

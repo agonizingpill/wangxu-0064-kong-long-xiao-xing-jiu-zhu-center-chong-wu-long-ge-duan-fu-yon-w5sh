@@ -31,7 +31,8 @@ def divider(body: DividerInput, _actor=Depends(allow("admin"))):
 @router.get("/clean-load-references/{family}")
 def reference(family: RailFamily, _actor=Depends(allow())):
     with transaction() as conn:
-        return {"references": clean_reference.rows(conn, family)}
+        history = clean_reference.rows(conn, family)
+        return {"references": history, "cohort_sha256": clean_reference.fingerprint(history)}
 
 
 @router.post("/clean-load-references", status_code=201)
